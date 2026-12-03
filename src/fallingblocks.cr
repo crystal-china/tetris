@@ -83,6 +83,14 @@ class FallingBlocks < PF::Game
     collides?(Vec[@falling.pos.x.to_i, @falling.pos.y.floor.to_i + 1])
   end
 
+  def landing_position : Vec2(Int32)
+    position = Vec[@falling.pos.x.to_i, @falling.pos.y.floor.to_i]
+    until collides?(position + Vec[0, 1])
+      position += Vec[0, 1]
+    end
+    position
+  end
+
   # Split large vertical movement into cell-sized steps so we never skip collisions.
   def fall_by(distance : Float64)
     remaining = distance
@@ -213,11 +221,7 @@ class FallingBlocks < PF::Game
       @settle = @time_to_settle unless grounded_before_drop
 
       if keys["hard drop"].pressed?
-        @falling.pos.y = @falling.pos.y.floor
-
-        until collides_down?
-          @falling.pos += Vec[0, 1]
-        end
+        @falling.pos = landing_position.to_f
         @settle = 0.seconds
         @soft_drop_hold_time = 0.0
       elsif keys["soft drop"].held?
@@ -306,7 +310,17 @@ class FallingBlocks < PF::Game
         shape.draw_to(window, Vec[x, y], SCALE)
       end
 
-      @falling.draw_to(window, @falling.pos * SCALE, SCALE) if @state.normal?
+      if @state.normal?
+        landing = landing_position
+        if landing.y > @falling.pos.y
+          @falling.each do |(point, value)|
+            next if value == 0
+            pos = (landing + point) * SCALE
+            window.draw_rect(pos + Vec[2, 2], pos + Vec[SCALE - 3, SCALE - 3], RGBA[140, 140, 140])
+          end
+        end
+        @falling.draw_to(window, @falling.pos * SCALE, SCALE)
+      end
       window.draw_string(<<-TEXT, @field.width * SCALE + SCALE // 2, @next.size * 5 * SCALE + SCALE // 2, @font, PF::Colors::White)
       Lines: #{@cleared}
       TEXT

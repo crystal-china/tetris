@@ -815,4 +815,98 @@ describe FallingBlocks do
       game.falling.data.should eq(expected.data)
     end
   end
+
+  it "previews the exact hard-drop position for every shape and orientation" do
+    Shape::SHAPES.each_key do |kind|
+      4.times do |rotations|
+        with_falling_blocks do |game|
+          piece = Shape.shape(kind)
+          rotations.times { piece.rotate_right }
+          piece.pos = PF2d::Vec[5.0, 6.375]
+          game.falling = piece
+          occupied = piece.select { |(_, value)| value > 0 }
+          bottom = occupied.max_of { |(point, _)| point.y }
+          expected_position = PF2d::Vec[5, HEIGHT - 2 - bottom]
+          expected_board = Board.new
+          occupied.each { |(point, value)| expected_board[expected_position + point] = value }
+          board = game.field.data.dup
+
+          game.landing_position.should eq(expected_position)
+          piece.pos.should eq(PF2d::Vec[5.0, 6.375])
+          game.field.data.should eq(board)
+          hard_drop_piece(game, 0.seconds)
+          game.field.data.should eq(expected_board.data)
+        end
+      end
+    end
+  end
+
+  it "previews the first supporting block without falling through a gap below it" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:O)
+      game.falling.pos = PF2d::Vec[5.0, 5.2]
+      game.field[6, 15] = 7u8
+
+      game.landing_position.should eq(PF2d::Vec[5, 13])
+      hard_drop_piece(game, 0.seconds)
+      game.field[5, 13].should eq(4u8)
+      game.field[6, 14].should eq(4u8)
+      game.field[6, 15].should eq(7u8)
+      game.field[6, 22].should eq(0u8)
+    end
+  end
+
+  it "updates the landing preview after movement and rotation" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:T)
+      game.falling.pos = PF2d::Vec[5.0, 5.0]
+      game.field[6, 18] = 2u8
+      game.landing_position.should eq(PF2d::Vec[5, 15])
+
+      send_physical_key(game, PF::Key::Code::D, true)
+      game.update(0.seconds)
+      send_physical_key(game, PF::Key::Code::D, false)
+      game.landing_position.should eq(PF2d::Vec[6, 16])
+
+      send_physical_key(game, PF::Key::Code::Z, true)
+      game.update(0.seconds)
+      game.landing_position.should eq(PF2d::Vec[6, 21])
+      game.falling.pos.should eq(PF2d::Vec[6.0, 5.0])
+    end
+  end
+
+  it "renders the landing preview without changing the live piece or game state" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:O)
+      game.falling.pos = PF2d::Vec[5.0, 5.2]
+      game.field[6, 18] = 1u8
+      board = game.field.data.dup
+      cells = game.falling.data.dup
+      queue = game.upcoming.dup
+
+      2.times { game.frame(0.seconds) }
+
+      game.falling.pos.should eq(PF2d::Vec[5.0, 5.2])
+      game.falling.data.should eq(cells)
+      game.field.data.should eq(board)
+      game.upcoming.should eq(queue)
+      game.state.should eq(GameState::Normal)
+      game.cleared.should eq(0)
+    end
+  end
+
+  it "keeps the landing position on the current row when the piece is already grounded" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:O)
+      game.falling.pos = PF2d::Vec[5.0, 22.0]
+      next_piece = game.upcoming.first
+
+      game.landing_position.should eq(PF2d::Vec[5, 22])
+      game.frame(0.seconds)
+      hard_drop_piece(game, 0.seconds)
+      game.falling.same?(next_piece).should be_true
+      game.field[5, 22].should eq(4u8)
+      game.field[6, 23].should eq(4u8)
+    end
+  end
 end

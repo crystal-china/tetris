@@ -51,6 +51,7 @@ Hold a horizontal movement key to repeat movement. Soft drop accelerates while h
 - Fill horizontal rows in the 10-column, 20-row playfield to clear them. The sidebar shows the next three pieces and the total lines cleared.
 - Gravity increases every 10 cleared lines.
 - Pieces have a brief lock delay on landing, allowing time to move or rotate. Hard drop locks immediately.
+- A gray outline previews the hard-drop landing position and follows your movement and rotation.
 - Completed rows flash before clearing. Play resumes with the next piece after the animation.
 - Game Over occurs when a new piece cannot spawn, or part of a locked piece remains above the playfield after any line clears.
 
