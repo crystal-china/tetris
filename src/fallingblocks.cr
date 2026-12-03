@@ -14,6 +14,7 @@ class FallingBlocks < PF::Game
   @left_delay = Timeout.new(0.2.seconds)
   @right_delay = Timeout.new(0.2.seconds)
   @state = GameState::Normal
+  @pending_lines = [] of Int32
   @line_blink = Interval.new(20.milliseconds)
   @animation_wait = Timeout.new(0.3.seconds)
   @cleared = 0
@@ -128,7 +129,6 @@ class FallingBlocks < PF::Game
     @falling = @next.shift
     @next << Shape.random
     @falling.pos = Vec[@field.width / 2 - 1, 0.0]
-    @animation_wait.reset
   end
 
   def update(delta_time)
@@ -137,8 +137,12 @@ class FallingBlocks < PF::Game
     if keys["reset"].pressed?
       @cleared = 0
       @field = Board.new(WIDTH, HEIGHT)
+      @pending_lines.clear
+      @animation_wait.reset
+      @line_blink.reset
       @state = GameState::Normal
       new_drop
+      return
     end
 
     case @state
@@ -223,15 +227,27 @@ class FallingBlocks < PF::Game
           if @falling.pos.y < 4
             @state = GameState::GameOver
           else
-            new_drop
+            @pending_lines = lines
+            if @pending_lines.empty?
+              new_drop
+            else
+              @state = GameState::ClearingLines
+              @animation_wait.reset
+              @line_blink.reset
+            end
           end
         end
       else
         fall_by((@fall_speed + (@cleared // 10)) * ds)
       end
+    when GameState::ClearingLines
+      # Presses during the animation must not act on the next piece.
+      {"left", "right", "rotate left", "rotate right", "hard drop"}.each do |action|
+        keys[action].pressed?
+      end
 
       @line_blink.update(delta_time) do
-        lines.each do |y|
+        @pending_lines.each do |y|
           c = rand(1u8...Shape::PALLET.size.to_u8)
           1.upto(@field.width - 2) do |x|
             @field[x, y] = c
@@ -240,8 +256,10 @@ class FallingBlocks < PF::Game
       end
 
       @animation_wait.update(delta_time) do
-        @state = GameState::Normal
         @cleared += @field.clear_lines
+        @pending_lines.clear
+        @state = GameState::Normal
+        new_drop
       end
     when GameState::GameOver
     end
@@ -272,7 +290,7 @@ class FallingBlocks < PF::Game
         shape.draw_to(window, Vec[x, y], SCALE)
       end
 
-      @falling.draw_to(window, @falling.pos * SCALE, SCALE)
+      @falling.draw_to(window, @falling.pos * SCALE, SCALE) unless @state.clearing_lines?
       window.draw_string(<<-TEXT, @field.width * SCALE + SCALE // 2, @next.size * 5 * SCALE + SCALE // 2, @font, PF::Colors::White)
       Lines: #{@cleared}
       TEXT
