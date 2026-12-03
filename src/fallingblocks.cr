@@ -129,6 +129,21 @@ class FallingBlocks < PF::Game
     @falling = @next.shift
     @next << Shape.random
     @falling.pos = Vec[@field.width / 2 - 1, 0.0]
+    @state = GameState::GameOver if collides?(@falling.pos.to_i)
+  end
+
+  private def finish_lock(cleared_rows : Int32 = 0)
+    # Only visible rows clear, so every hidden cell moves down by this count.
+    topped_out = @falling.any? do |(point, value)|
+      value > 0 && @falling.pos.y.to_i + point.y + cleared_rows < Board::HIDDEN_ROWS
+    end
+
+    if topped_out
+      @state = GameState::GameOver
+    else
+      @state = GameState::Normal
+      new_drop
+    end
   end
 
   def update(delta_time)
@@ -221,20 +236,20 @@ class FallingBlocks < PF::Game
         @falling.pos.y = @falling.pos.y.floor
         @settle -= delta_time
         if @settle.to_f <= 0
-          # Stamp the piece ext install GitHub.copilotonto the field
+          # Never stamp an invalid piece over occupied cells or the boundary.
+          if collides?(@falling.pos.to_i)
+            @state = GameState::GameOver
+            return
+          end
           @field.draw(@falling, @falling.pos.round.to_i) { |src, dst| src + dst }
 
-          if @falling.pos.y < 4
-            @state = GameState::GameOver
+          @pending_lines = lines
+          if @pending_lines.empty?
+            finish_lock
           else
-            @pending_lines = lines
-            if @pending_lines.empty?
-              new_drop
-            else
-              @state = GameState::ClearingLines
-              @animation_wait.reset
-              @line_blink.reset
-            end
+            @state = GameState::ClearingLines
+            @animation_wait.reset
+            @line_blink.reset
           end
         end
       else
@@ -256,10 +271,10 @@ class FallingBlocks < PF::Game
       end
 
       @animation_wait.update(delta_time) do
-        @cleared += @field.clear_lines
+        cleared_rows = @field.clear_lines
+        @cleared += cleared_rows
         @pending_lines.clear
-        @state = GameState::Normal
-        new_drop
+        finish_lock(cleared_rows)
       end
     when GameState::GameOver
     end
@@ -290,7 +305,7 @@ class FallingBlocks < PF::Game
         shape.draw_to(window, Vec[x, y], SCALE)
       end
 
-      @falling.draw_to(window, @falling.pos * SCALE, SCALE) unless @state.clearing_lines?
+      @falling.draw_to(window, @falling.pos * SCALE, SCALE) if @state.normal?
       window.draw_string(<<-TEXT, @field.width * SCALE + SCALE // 2, @next.size * 5 * SCALE + SCALE // 2, @font, PF::Colors::White)
       Lines: #{@cleared}
       TEXT

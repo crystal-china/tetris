@@ -187,4 +187,170 @@ describe FallingBlocks do
       game.cleared.should eq(4)
     end
   end
+
+  it "ends the game when the next piece spawns on an occupied cell without changing the stack" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:O)
+      game.falling.pos = PF2d::Vec[1.0, 10.0]
+      game.upcoming[0] = Shape.shape(:T)
+      game.field[6, 1] = 7u8
+
+      hard_drop_piece(game)
+
+      game.state.should eq(GameState::GameOver)
+      game.field[6, 1].should eq(7u8)
+      game.field[5, 1].should eq(0u8)
+      game.field[7, 1].should eq(0u8)
+      board = game.field.data.dup
+      game.keys["right"].down = true
+      game.keys["hard drop"].down = true
+      game.update(1.second)
+      game.field.data.should eq(board)
+      game.state.should eq(GameState::GameOver)
+    end
+  end
+
+  it "allows a spawn with occupied cells in the template's empty area or directly below it" do
+    with_falling_blocks do |game|
+      game.upcoming[0] = Shape.shape(:T)
+      game.field[5, 0] = 2u8 # Empty top row of T.
+      game.field[5, 2] = 3u8 # Empty bottom-left corner of T.
+      game.field[6, 3] = 7u8 # Directly below T's bottom cell.
+      board = game.field.data.dup
+
+      game.new_drop
+
+      game.state.should eq(GameState::Normal)
+      game.collides?(game.falling.pos.to_i).should be_false
+      game.collides_down?.should be_true
+      game.field.data.should eq(board)
+    end
+  end
+
+  it "checks the next spawn for overlap after the clearing animation finishes" do
+    with_falling_blocks do |game|
+      prepare_two_line_clear(game)
+      game.field[6, 0] = 7u8 # Moves into the next T's bottom cell after two clears.
+      game.falling.pos.y = 5.0
+
+      hard_drop_piece(game)
+      game.state.should eq(GameState::ClearingLines)
+      game.update(300.milliseconds)
+
+      game.cleared.should eq(2)
+      game.field[6, 2].should eq(7u8)
+      game.state.should eq(GameState::GameOver)
+      board = game.field.data.dup
+      game.update(1.second)
+      game.field.data.should eq(board)
+    end
+  end
+
+  it "allows a spawn when clearing moves an obstructing cell below the spawn area" do
+    with_falling_blocks do |game|
+      prepare_two_line_clear(game)
+      game.field[6, 1] = 7u8
+      game.falling.pos.y = 5.0
+
+      hard_drop_piece(game)
+      game.state.should eq(GameState::ClearingLines)
+      game.update(300.milliseconds)
+
+      game.cleared.should eq(2)
+      game.field[6, 3].should eq(7u8)
+      game.state.should eq(GameState::Normal)
+      game.collides?(game.falling.pos.to_i).should be_false
+      game.collides_down?.should be_true
+    end
+  end
+
+  it "does not top out when only the piece's empty top row is hidden" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:T)
+      game.falling.pos = PF2d::Vec[5.0, 3.0]
+      game.field[6, 6] = 1u8
+      next_piece = game.upcoming.first
+
+      game.update(300.milliseconds)
+
+      game.state.should eq(GameState::Normal)
+      game.falling.same?(next_piece).should be_true
+      game.field[5, 3].should eq(0u8)
+      game.field[5, 4].should eq(6u8)
+      game.field[6, 5].should eq(6u8)
+    end
+  end
+
+  it "tops out when an occupied part of the locked piece remains hidden" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:O)
+      game.falling.pos = PF2d::Vec[5.0, 3.0]
+      game.field[5, 5] = 1u8
+      queue = game.upcoming.dup
+
+      game.update(300.milliseconds)
+
+      game.state.should eq(GameState::GameOver)
+      game.upcoming.should eq(queue)
+      game.field[5, 3].should eq(4u8)
+      game.field[5, 4].should eq(4u8)
+    end
+  end
+
+  it "lets a line clear move the locked piece's hidden cells into the visible field" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:O)
+      game.falling.pos = PF2d::Vec[5.0, 3.0]
+      (1...WIDTH - 1).each do |x|
+        game.field[x, 4] = x == 5 || x == 6 ? 0u8 : 1u8
+      end
+      game.field[5, 5] = 1u8
+      next_piece = game.upcoming.first
+
+      game.update(300.milliseconds)
+      game.state.should eq(GameState::ClearingLines)
+      game.cleared.should eq(0)
+      game.update(300.milliseconds)
+
+      game.state.should eq(GameState::Normal)
+      game.cleared.should eq(1)
+      game.falling.same?(next_piece).should be_true
+      game.field[5, 3].should eq(0u8)
+      game.field[5, 4].should eq(4u8)
+      game.field[6, 4].should eq(4u8)
+    end
+  end
+
+  it "still tops out if a line clear leaves occupied cells in the hidden area" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:I)
+      game.falling.pos = PF2d::Vec[5.0, 1.0]
+      (1...WIDTH - 1).each { |x| game.field[x, 4] = x == 6 ? 0u8 : 1u8 }
+      game.field[6, 5] = 1u8
+      queue = game.upcoming.dup
+
+      game.update(300.milliseconds)
+      game.state.should eq(GameState::ClearingLines)
+      game.update(300.milliseconds)
+
+      game.cleared.should eq(1)
+      game.state.should eq(GameState::GameOver)
+      game.field[6, 2].should eq(1u8)
+      game.upcoming.should eq(queue)
+    end
+  end
+
+  it "does not stamp an overlapping piece into the board when locking" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:O)
+      game.falling.pos = PF2d::Vec[5.0, 22.0]
+      game.field[5, 22] = 7u8
+      board = game.field.data.dup
+
+      game.update(300.milliseconds)
+
+      game.field.data.should eq(board)
+      game.state.should eq(GameState::GameOver)
+    end
+  end
 end
