@@ -3,7 +3,9 @@ version: 0.1.0
 
 dependencies:
   pixelfaucet:
-    github: sleepinginsomniac/pixelfaucet
+    # Keyboard alias fix: https://github.com/SleepingInsomniac/pixelfaucet/pull/6
+    github: zw963/pixelfaucet
+    commit: 257d937308a21b81672b45e92e8dfe29d4a5462d
 
 targets:
   tetris:

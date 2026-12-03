@@ -22,6 +22,10 @@ class FallingBlocks
   def upcoming
     @next
   end
+
+  def poll_input_events
+    engine_poll_events
+  end
 end
 
 private def with_falling_blocks(&)
@@ -50,6 +54,19 @@ private def hard_drop_piece(game, delta = 16.milliseconds)
   game.keys["hard drop"].down = true
   game.update(delta)
   game.keys["hard drop"].down = false
+end
+
+private def send_physical_key(game, code, down, repeated = false)
+  event = LibSdl3::Event.new
+  event.keyboard = LibSdl3::KeyboardEvent.new(
+    type: down ? LibSdl3::EventType::KeyDown : LibSdl3::EventType::KeyUp,
+    window_id: game.window.id.not_nil!,
+    scancode: code,
+    down: LibC::Char.new(down ? 1 : 0),
+    repeat: LibC::Char.new(repeated ? 1 : 0),
+  )
+  LibSdl3.push_event(pointerof(event)).should eq(1)
+  game.poll_input_events
 end
 
 describe FallingBlocks do
@@ -627,6 +644,175 @@ describe FallingBlocks do
       game.update(1.millisecond)
       game.falling.same?(next_piece).should be_true
       game.field[6, 12].should eq(6u8)
+    end
+  end
+
+  {
+    "left"  => {PF::Key::Code::A, PF::Key::Code::Left, -1},
+    "right" => {PF::Key::Code::D, PF::Key::Code::Right, 1},
+  }.each do |action, (letter, arrow, direction)|
+    it "continues moving #{action} until both physical keys are released" do
+      { {letter, arrow}, {arrow, letter} }.each do |(first, second)|
+        with_falling_blocks do |game|
+          game.falling = Shape.shape(:O)
+          game.falling.pos = PF2d::Vec[5.0, 5.0]
+          send_physical_key(game, first, true)
+          game.update(0.seconds)
+          game.falling.pos.x.should eq(5.0 + direction)
+
+          send_physical_key(game, second, true)
+          send_physical_key(game, first, false)
+          game.update(200.milliseconds)
+          game.falling.pos.x.should eq(5.0 + 2 * direction)
+
+          send_physical_key(game, second, false)
+          game.update(100.milliseconds)
+          game.falling.pos.x.should eq(5.0 + 2 * direction)
+        end
+      end
+    end
+
+    it "preserves the #{action} repeat delay when a second physical key is pressed" do
+      with_falling_blocks do |game|
+        game.falling = Shape.shape(:O)
+        game.falling.pos = PF2d::Vec[5.0, 5.0]
+        send_physical_key(game, letter, true)
+        game.update(150.milliseconds)
+        game.falling.pos.x.should eq(5.0 + direction)
+
+        send_physical_key(game, arrow, true)
+        game.update(0.seconds)
+        game.falling.pos.x.should eq(5.0 + direction)
+        game.update(110.milliseconds)
+        game.falling.pos.x.should eq(5.0 + 2 * direction)
+      end
+    end
+  end
+
+  it "continues soft dropping until both S and Down are released" do
+    { {PF::Key::Code::S, PF::Key::Code::Down}, {PF::Key::Code::Down, PF::Key::Code::S} }.each do |(first, second)|
+      with_falling_blocks do |game|
+        game.falling = Shape.shape(:O)
+        game.falling.pos = PF2d::Vec[5.0, 5.0]
+        send_physical_key(game, first, true)
+        game.update(100.milliseconds)
+
+        send_physical_key(game, second, true)
+        send_physical_key(game, first, false)
+        previous_y = game.falling.pos.y
+        game.update(100.milliseconds)
+        (game.falling.pos.y - previous_y).should be > 1.0
+
+        send_physical_key(game, second, false)
+        previous_y = game.falling.pos.y
+        game.update(100.milliseconds)
+        (game.falling.pos.y - previous_y).should be_close(0.1, 1e-9)
+      end
+    end
+  end
+
+  it "combines W, Up and X into one clockwise action until all held aliases are released" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:T)
+      game.falling.pos = PF2d::Vec[5.0, 5.0]
+      expected = Shape.shape(:T)
+      expected.rotate_right
+
+      send_physical_key(game, PF::Key::Code::W, true)
+      game.update(0.seconds)
+      game.falling.data.should eq(expected.data)
+      send_physical_key(game, PF::Key::Code::Up, true)
+      game.update(0.seconds)
+      game.falling.data.should eq(expected.data)
+      send_physical_key(game, PF::Key::Code::W, false)
+      game.update(0.seconds)
+      game.falling.data.should eq(expected.data)
+
+      send_physical_key(game, PF::Key::Code::Up, false)
+      send_physical_key(game, PF::Key::Code::X, true)
+      game.update(0.seconds)
+      expected.rotate_right
+      game.falling.data.should eq(expected.data)
+
+      send_physical_key(game, PF::Key::Code::Z, true)
+      game.update(0.seconds)
+      expected.rotate_left
+      game.falling.data.should eq(expected.data)
+    end
+  end
+
+  it "uses the game's horizontal repeat timer instead of system key repeat events" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:O)
+      game.falling.pos = PF2d::Vec[5.0, 5.0]
+      send_physical_key(game, PF::Key::Code::D, true)
+      game.update(150.milliseconds)
+      game.falling.pos.x.should eq(6.0)
+
+      send_physical_key(game, PF::Key::Code::D, true, repeated: true)
+      game.update(0.seconds)
+      game.falling.pos.x.should eq(6.0)
+      game.update(110.milliseconds)
+      game.falling.pos.x.should eq(7.0)
+    end
+  end
+
+  it "hard drops once per physical Space press" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:O)
+      game.falling.pos = PF2d::Vec[5.0, 5.0]
+      next_piece = game.upcoming.first
+      send_physical_key(game, PF::Key::Code::Space, true)
+      game.update(0.seconds)
+      game.falling.same?(next_piece).should be_true
+
+      send_physical_key(game, PF::Key::Code::Space, true, repeated: true)
+      game.update(0.seconds)
+      game.falling.same?(next_piece).should be_true
+      send_physical_key(game, PF::Key::Code::Space, false)
+      send_physical_key(game, PF::Key::Code::Space, true)
+      game.update(0.seconds)
+      game.falling.same?(next_piece).should be_false
+    end
+  end
+
+  it "resets once per physical Escape press" do
+    with_falling_blocks do |game|
+      game.field[1, 23] = 1u8
+      next_piece = game.upcoming.first
+      send_physical_key(game, PF::Key::Code::Escape, true)
+      game.update(0.seconds)
+      game.field[1, 23].should eq(0u8)
+      game.falling.same?(next_piece).should be_true
+
+      send_physical_key(game, PF::Key::Code::Escape, true, repeated: true)
+      game.update(0.seconds)
+      game.falling.same?(next_piece).should be_true
+      send_physical_key(game, PF::Key::Code::Escape, false)
+      send_physical_key(game, PF::Key::Code::Escape, true)
+      game.update(0.seconds)
+      game.falling.same?(next_piece).should be_false
+    end
+  end
+
+  it "discards physical rotation aliases pressed during a line-clearing animation" do
+    with_falling_blocks do |game|
+      prepare_two_line_clear(game)
+      hard_drop_piece(game)
+      send_physical_key(game, PF::Key::Code::W, true)
+      send_physical_key(game, PF::Key::Code::Up, true)
+      game.update(100.milliseconds)
+      send_physical_key(game, PF::Key::Code::W, false)
+      game.update(200.milliseconds)
+      game.update(0.seconds)
+      game.falling.data.should eq(Shape.shape(:T).data)
+
+      send_physical_key(game, PF::Key::Code::Up, false)
+      send_physical_key(game, PF::Key::Code::X, true)
+      game.update(0.seconds)
+      expected = Shape.shape(:T)
+      expected.rotate_right
+      game.falling.data.should eq(expected.data)
     end
   end
 end

@@ -2,7 +2,21 @@ require "./board"
 
 class FallingBlocks < PF::Game
   include PF
-  PIXEL_5X7 = {{ read_file("#{__DIR__}/../lib/pixelfont/fonts/pixel-5x7.txt") }}
+  PIXEL_5X7    = {{ read_file("#{__DIR__}/../lib/pixelfont/fonts/pixel-5x7.txt") }}
+  KEY_BINDINGS = {
+    Key::Code::D      => "right",
+    Key::Code::Right  => "right",
+    Key::Code::A      => "left",
+    Key::Code::Left   => "left",
+    Key::Code::S      => "soft drop",
+    Key::Code::Down   => "soft drop",
+    Key::Code::W      => "rotate right",
+    Key::Code::Up     => "rotate right",
+    Key::Code::Z      => "rotate left",
+    Key::Code::X      => "rotate right",
+    Key::Code::Space  => "hard drop",
+    Key::Code::Escape => "reset",
+  }
 
   @font : Pixelfont::Font = Pixelfont::Font.new(io: IO::Memory.new(PIXEL_5X7))
   @field = Board.new(WIDTH, HEIGHT)
@@ -33,20 +47,7 @@ class FallingBlocks < PF::Game
     @left_repeat.pause
     @right_repeat.pause
 
-    keys.map({
-      Key::Code::D      => "right",
-      Key::Code::Right  => "right",
-      Key::Code::A      => "left",
-      Key::Code::Left   => "left",
-      Key::Code::S      => "soft drop",
-      Key::Code::Down   => "soft drop",
-      Key::Code::W      => "rotate right",
-      Key::Code::Up     => "rotate right",
-      Key::Code::Z      => "rotate left",
-      Key::Code::X      => "rotate right",
-      Key::Code::Space  => "hard drop",
-      Key::Code::Escape => "reset",
-    })
+    keys.map(KEY_BINDINGS)
 
     new_drop
   end
