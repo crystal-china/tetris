@@ -353,4 +353,136 @@ describe FallingBlocks do
       game.state.should eq(GameState::GameOver)
     end
   end
+
+  {"right" => 7, "left" => 4}.each do |action, obstacle_x|
+    it "blocks #{action} movement whenever a fractional lower edge would overlap the stack" do
+      {0.01, 0.1, 0.249, 0.25, 0.75}.each do |fraction|
+        with_falling_blocks do |game|
+          game.falling = Shape.shape(:O)
+          game.falling.pos = PF2d::Vec[5.0, 10.0]
+          game.field[obstacle_x, 12] = 1u8
+          game.fall_by(fraction)
+          board = game.field.data.dup
+
+          game.keys[action].down = true
+          game.update(16.milliseconds)
+
+          game.falling.pos.x.should eq(5.0)
+          game.falling.pos.y.should be_close(10.0 + fraction + 0.016, 1e-9)
+          game.field.data.should eq(board)
+          game.state.should eq(GameState::Normal)
+        end
+      end
+    end
+  end
+
+  it "allows sideways movement onto a support when the piece is exactly aligned to a row" do
+    {-1, 1}.each do |direction|
+      with_falling_blocks do |game|
+        game.falling = Shape.shape(:O)
+        game.falling.pos = PF2d::Vec[5.0, 10.0]
+        game.field[direction < 0 ? 4 : 7, 12] = 1u8
+
+        game.try_move(direction)
+        game.update(0.seconds)
+
+        game.falling.pos.should eq(PF2d::Vec[5.0 + direction, 10.0])
+        game.collides_down?.should be_true
+      end
+    end
+  end
+
+  it "allows fractional sideways movement when there is space below the lower edge" do
+    {-1, 1}.each do |direction|
+      with_falling_blocks do |game|
+        game.falling = Shape.shape(:O)
+        game.falling.pos = PF2d::Vec[5.0, 10.2]
+        game.field[direction < 0 ? 4 : 7, 13] = 1u8
+
+        game.try_move(direction)
+        game.update(16.milliseconds)
+
+        game.falling.pos.x.should eq(5.0 + direction)
+        game.falling.pos.y.should be_close(10.216, 1e-9)
+      end
+    end
+  end
+
+  {"rotate right", "rotate left"}.each do |action|
+    it "allows #{action} on a support without an unnecessary kick" do
+      with_falling_blocks do |game|
+        game.falling = Shape.shape(:T)
+        game.falling.pos = PF2d::Vec[5.0, 10.0]
+        game.field[6, 13] = 1u8
+        piece = game.falling
+        expected = Shape.shape(:T)
+        if action == "rotate right"
+          expected.rotate_right
+        else
+          expected.rotate_left
+        end
+
+        game.keys[action].down = true
+        game.update(0.seconds)
+
+        game.falling.same?(piece).should be_true
+        game.falling.pos.should eq(PF2d::Vec[5.0, 10.0])
+        game.falling.data.should eq(expected.data)
+        game.collides_down?.should be_true
+        game.collides?.should be_false
+      end
+    end
+  end
+
+  it "restores the shape and fractional position when all rotation kicks are blocked" do
+    {"rotate right", "rotate left"}.each do |action|
+      with_falling_blocks do |game|
+        game.falling = Shape.shape(:T)
+        game.falling.pos = PF2d::Vec[5.0, 10.2]
+        5.upto(7) { |x| game.field[x, 10] = 1u8 }
+        cells = game.falling.data.dup
+        board = game.field.data.dup
+
+        game.keys[action].down = true
+        game.update(0.seconds)
+
+        game.falling.data.should eq(cells)
+        game.falling.pos.x.should eq(5.0)
+        game.falling.pos.y.should be_close(10.2, 1e-9)
+        game.field.data.should eq(board)
+        game.collides?.should be_false
+      end
+    end
+  end
+
+  it "checks the occupied cells above zero using floor rather than truncation" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:O)
+      game.falling.pos = PF2d::Vec[5.0, -0.2]
+      game.collides?.should be_true
+
+      game.falling = Shape.shape(:T)
+      game.falling.pos = PF2d::Vec[5.0, -0.2]
+      game.collides?.should be_false
+
+      game.field[5, 0] = 1u8
+      game.collides?.should be_true
+    end
+  end
+
+  it "stops a large fall at the exact landing row without penetrating blocks or the floor" do
+    {18, 24}.each do |support_y|
+      with_falling_blocks do |game|
+        game.falling = Shape.shape(:O)
+        game.falling.pos = PF2d::Vec[5.0, 10.2]
+        game.field[6, support_y] = 1u8 if support_y < 24
+
+        game.fall_by(100.0)
+
+        game.falling.pos.y.should eq((support_y - 2).to_f)
+        game.collides_down?.should be_true
+        game.collides?.should be_false
+      end
+    end
+  end
 end

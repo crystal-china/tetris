@@ -60,30 +60,26 @@ class FallingBlocks < PF::Game
   end
 
   def collides?
-    collides?(@falling.pos.to_i) ||
-      collides?(@falling.pos.to_i + Vec[0, 1])
+    collides?(@falling.pos)
+  end
+
+  def collides?(at : Vec2(Float))
+    # A fractional height overlaps both adjacent grid positions.
+    top = Vec[at.x.to_i, at.y.floor.to_i]
+    bottom = Vec[at.x.to_i, at.y.ceil.to_i]
+    collides?(top) || (top != bottom && collides?(bottom))
   end
 
   def collides_right?
-    if @falling.pos.y - @falling.pos.y.floor < 0.25
-      collides?(@falling.pos.to_i + Vec[1, 0])
-    else
-      collides?(@falling.pos.to_i + Vec[1, 0]) ||
-        collides?(@falling.pos.to_i + Vec[1, 1])
-    end
+    collides?(@falling.pos + Vec[1, 0])
   end
 
   def collides_left?
-    if @falling.pos.y - @falling.pos.y.floor < 0.25
-      collides?(@falling.pos.to_i + Vec[-1, 0])
-    else
-      collides?(@falling.pos.to_i + Vec[-1, 0]) ||
-        collides?(@falling.pos.to_i + Vec[-1, 1])
-    end
+    collides?(@falling.pos + Vec[-1, 0])
   end
 
   def collides_down?
-    collides?(@falling.pos.to_i + Vec[0, 1])
+    collides?(Vec[@falling.pos.x.to_i, @falling.pos.y.floor.to_i + 1])
   end
 
   # Split large vertical movement into cell-sized steps so we never skip collisions.
@@ -213,7 +209,7 @@ class FallingBlocks < PF::Game
       end
 
       if keys["hard drop"].pressed?
-        @falling.pos.y = @falling.pos.y.to_i.to_f
+        @falling.pos.y = @falling.pos.y.floor
 
         until collides_down?
           @falling.pos += Vec[0, 1]
