@@ -1,11 +1,11 @@
+require "./board"
+
 class FallingBlocks < PF::Game
   include PF
   PIXEL_5X7 = {{ read_file("#{__DIR__}/../lib/pixelfont/fonts/pixel-5x7.txt") }}
 
   @font : Pixelfont::Font = Pixelfont::Font.new(io: IO::Memory.new(PIXEL_5X7))
-  @field = PF2d::Grid(UInt8).new(WIDTH, HEIGHT) do |p, s|
-    p.x == 0 || p.x == s.x - 1 || p.y == s.y - 1 ? 8u8 : 0u8
-  end
+  @field = Board.new(WIDTH, HEIGHT)
   @move_target : Vec2(Int32) = Vec[0, 0]
   @fall_speed = 1.0 # Blocks per second
   @move = Interval.new(0.2.seconds)
@@ -119,18 +119,7 @@ class FallingBlocks < PF::Game
   end
 
   def lines
-    result = [] of Int32
-    4.upto(@field.height - 2) do |y|
-      line = true
-      1.upto(@field.width - 2) do |x|
-        if @field[x, y] == 0
-          line = false
-          break
-        end
-      end
-      result << y if line
-    end
-    result
+    @field.full_lines
   end
 
   def new_drop
@@ -147,9 +136,7 @@ class FallingBlocks < PF::Game
 
     if keys["reset"].pressed?
       @cleared = 0
-      @field = PF2d::Grid(UInt8).new(WIDTH, HEIGHT) do |p, s|
-        p.x == 0 || p.x == s.x - 1 || p.y == s.y - 1 ? 8u8 : 0u8
-      end
+      @field = Board.new(WIDTH, HEIGHT)
       @state = GameState::Normal
       new_drop
     end
@@ -254,12 +241,7 @@ class FallingBlocks < PF::Game
 
       @animation_wait.update(delta_time) do
         @state = GameState::Normal
-        @cleared += lines.size
-        lines.each_with_index do |y, i|
-          @field.data[0...(@field.width * (y + 1) - 1)].rotate!(-(@field.width))
-          @field.row(0)[1...-1].map! { 0u8 }
-          @field[@field.width - 1, 0] = Shape::PALLET.size.to_u8
-        end
+        @cleared += @field.clear_lines
       end
     when GameState::GameOver
     end
