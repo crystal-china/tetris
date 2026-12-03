@@ -485,4 +485,148 @@ describe FallingBlocks do
       end
     end
   end
+
+  {"right" => {5, 6}, "left" => {6, 5}}.each do |action, (upper_x, lower_x)|
+    it "restores the full lock delay after moving #{action} off a ledge and landing again" do
+      with_falling_blocks do |game|
+        game.falling = Shape.shape(:O)
+        game.falling.pos = PF2d::Vec[5.0, 10.0]
+        game.field[upper_x, 12] = 1u8
+        game.field[lower_x, 14] = 1u8
+        piece = game.falling
+        next_piece = game.upcoming.first
+        game.update(250.milliseconds)
+
+        game.keys[action].down = true
+        game.update(16.milliseconds)
+        game.keys[action].down = false
+        game.collides_down?.should be_false
+        game.update(2.seconds)
+        game.falling.pos.y.should eq(12.0)
+        game.collides_down?.should be_true
+
+        game.update(299.milliseconds)
+        game.falling.same?(piece).should be_true
+        game.field[lower_x, 12].should eq(0u8)
+        game.update(1.millisecond)
+        game.falling.same?(next_piece).should be_true
+        game.field[lower_x, 12].should eq(4u8)
+      end
+    end
+  end
+
+  it "restores the delay even when moving off a ledge and soft dropping onto another in one frame" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:O)
+      game.falling.pos = PF2d::Vec[5.0, 10.0]
+      game.field[5, 12] = 1u8
+      game.field[6, 14] = 1u8
+      piece = game.falling
+      next_piece = game.upcoming.first
+      game.update(250.milliseconds)
+
+      game.keys["right"].down = true
+      game.keys["soft drop"].down = true
+      game.update(100.milliseconds)
+      game.keys["right"].down = false
+      game.keys["soft drop"].down = false
+      game.falling.same?(piece).should be_true
+      game.falling.pos.should eq(PF2d::Vec[6.0, 12.0])
+
+      game.update(299.milliseconds)
+      game.falling.same?(piece).should be_true
+      game.update(1.millisecond)
+      game.falling.same?(next_piece).should be_true
+    end
+  end
+
+  it "does not charge a slow soft-drop landing frame against the lock delay" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:O)
+      game.falling.pos = PF2d::Vec[5.0, 10.0]
+      game.field[6, 14] = 1u8
+      piece = game.falling
+      next_piece = game.upcoming.first
+
+      game.keys["soft drop"].down = true
+      game.update(500.milliseconds)
+      game.keys["soft drop"].down = false
+      game.falling.same?(piece).should be_true
+      game.falling.pos.y.should eq(12.0)
+
+      game.update(299.milliseconds)
+      game.falling.same?(piece).should be_true
+      game.update(1.millisecond)
+      game.falling.same?(next_piece).should be_true
+    end
+  end
+
+  it "restores the lock delay when rotation removes the piece's support" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:T)
+      game.falling.pos = PF2d::Vec[5.0, 10.0]
+      game.field[5, 12] = 1u8
+      game.field[6, 15] = 1u8
+      piece = game.falling
+      next_piece = game.upcoming.first
+      game.update(250.milliseconds)
+
+      game.keys["rotate left"].down = true
+      game.update(16.milliseconds)
+      game.keys["rotate left"].down = false
+      game.collides_down?.should be_false
+      game.update(2.seconds)
+      game.falling.pos.y.should eq(12.0)
+      game.collides_down?.should be_true
+
+      game.update(299.milliseconds)
+      game.falling.same?(piece).should be_true
+      game.update(1.millisecond)
+      game.falling.same?(next_piece).should be_true
+      game.field[6, 12].should eq(6u8)
+    end
+  end
+
+  {false, true}.each do |blocked|
+    it "continues the existing lock countdown after a #{blocked ? "blocked" : "successful"} grounded move" do
+      with_falling_blocks do |game|
+        game.falling = Shape.shape(:O)
+        game.falling.pos = PF2d::Vec[5.0, 22.0]
+        game.field[7, 22] = 1u8 if blocked
+        piece = game.falling
+        next_piece = game.upcoming.first
+        game.update(250.milliseconds)
+
+        game.keys["right"].down = true
+        game.update(16.milliseconds)
+        game.keys["right"].down = false
+        game.falling.pos.x.should eq(blocked ? 5.0 : 6.0)
+        game.update(33.milliseconds)
+        game.falling.same?(piece).should be_true
+        game.update(1.millisecond)
+        game.falling.same?(next_piece).should be_true
+      end
+    end
+  end
+
+  it "continues the existing lock countdown after a rotation that stays grounded" do
+    with_falling_blocks do |game|
+      game.falling = Shape.shape(:T)
+      game.falling.pos = PF2d::Vec[5.0, 10.0]
+      game.field[6, 13] = 1u8
+      piece = game.falling
+      next_piece = game.upcoming.first
+      game.update(250.milliseconds)
+
+      game.keys["rotate left"].down = true
+      game.update(16.milliseconds)
+      game.keys["rotate left"].down = false
+      game.collides_down?.should be_true
+      game.update(33.milliseconds)
+      game.falling.same?(piece).should be_true
+      game.update(1.millisecond)
+      game.falling.same?(next_piece).should be_true
+      game.field[6, 12].should eq(6u8)
+    end
+  end
 end

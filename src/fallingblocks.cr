@@ -208,6 +208,9 @@ class FallingBlocks < PF::Game
         @falling.rotate_right if collides? && !kick?
       end
 
+      grounded_before_drop = collides_down?
+      @settle = @time_to_settle unless grounded_before_drop
+
       if keys["hard drop"].pressed?
         @falling.pos.y = @falling.pos.y.floor
 
@@ -230,7 +233,8 @@ class FallingBlocks < PF::Game
 
       if collides_down?
         @falling.pos.y = @falling.pos.y.floor
-        @settle -= delta_time
+        # A landing frame includes airborne time; start its countdown next frame.
+        @settle -= delta_time if grounded_before_drop
         if @settle.to_f <= 0
           # Never stamp an invalid piece over occupied cells or the boundary.
           if collides?(@falling.pos.to_i)
